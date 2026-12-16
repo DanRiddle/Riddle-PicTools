@@ -106,7 +106,7 @@ def test_16bit_gray_not_clipped(tmp_path):
 def test_every_output_format_writes_and_reads(tmp_path):
     src = sprite(tmp_path / "src.png")
     s = pipeline.JobSettings()
-    s.transparency.enabled = True
+    s.transparency.enabled, s.transparency.method = True, "color"
     for fmt in available_output_formats():
         s.output.format = fmt.key
         s.output.location = "subfolder"
