@@ -119,6 +119,9 @@ QPushButton#Portfolio {{ background: rgba(216,180,120,0.08); border: 1px solid #
 QPushButton#Portfolio:hover {{ background: rgba(216,180,120,0.16); border-color: {GOLD}; }}
 QPushButton#Ghost {{ border: 1px solid transparent; color: {TEXT_MUTED}; padding: 6px 10px; }}
 QPushButton#Ghost:hover {{ color: {GOLD_BRIGHT}; border-color: {BORDER}; }}
+QPushButton#Segment {{ background: rgba(10,10,10,0.55); border: 1px solid {BORDER}; border-radius: 8px; padding: 8px 10px; color: {TEXT_MUTED}; font-weight: 600; }}
+QPushButton#Segment:hover {{ color: {TEXT}; border-color: #55555B; background: {GRAY_HOVER}; }}
+QPushButton#Segment:checked {{ background: rgba(216,180,120,0.12); border: 1px solid {GOLD}; color: {GOLD_BRIGHT}; }}
 QPushButton#Swatch {{ border-radius: 6px; min-width: 34px; max-width: 34px; min-height: 22px; max-height: 22px; padding: 0; }}
 
 /* ---- inputs ---- */

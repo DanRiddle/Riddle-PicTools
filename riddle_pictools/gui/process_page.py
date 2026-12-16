@@ -35,6 +35,10 @@ PRESETS = [("Custom", None), ("4K  3840×2160", (3840, 2160)), ("Full HD  1920×
 PREVIEW_MAX_PIXELS = 4_000_000
 
 
+class _ProgressBridge(QObject):
+    progress = Signal(object, object)
+
+
 class RunWorker(QObject):
     progress = Signal(int, int, object)
     finished = Signal(int, list)
@@ -95,6 +99,80 @@ class ProcessPage(QWidget):
         col.setContentsMargins(0, 0, 8, 0)
         col.setSpacing(12)
 
+        # background removal / transparency (first: it is the headline feature)
+        self.tr_card = W.Card("Remove background", "Make the background transparent", toggle=True, checked=False)
+        self.m_ai = QPushButton(W.icon("process", theme.TEXT), " Smart (AI)", objectName="Segment")
+        self.m_color = QPushButton(W.icon("pick", theme.TEXT), " By color", objectName="Segment")
+        seg = QButtonGroup(self)
+        for b in (self.m_ai, self.m_color):
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            seg.addButton(b)
+        seg_row = W.row(self.m_ai, self.m_color, spacing=6)
+        seg_row.setStretch(0, 1); seg_row.setStretch(1, 1)
+        self.tr_card.add(seg_row)
+        self.method_hint = W.label("", "Hint", wrap=True)
+        self.tr_card.add(self.method_hint)
+
+        # one-time AI model download
+        self.ai_box = QWidget()
+        ab = QVBoxLayout(self.ai_box); ab.setContentsMargins(0, 0, 0, 0); ab.setSpacing(6)
+        self.ai_msg = W.label("", "GoldLabel", wrap=True)
+        self.ai_btn = QPushButton("Download AI model")
+        self.ai_btn.setObjectName("Primary")
+        self.ai_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ai_progress = QProgressBar(); self.ai_progress.hide()
+        ab.addWidget(self.ai_msg)
+        ab.addLayout(W.row(self.ai_btn, self.ai_progress))
+        self.tr_card.add(self.ai_box)
+
+        # color mode: what color
+        self.color_box = QWidget()
+        self.auto_color = QRadioButton("Detect automatically")
+        self.pick_color = QRadioButton("This color")
+        grp = QButtonGroup(self); grp.addButton(self.auto_color); grp.addButton(self.pick_color)
+        self.key_color = W.ColorButton((255, 255, 255), title="Background color to remove")
+        self.pick_btn = QPushButton(W.icon("pick", theme.TEXT), " Pick")
+        self.pick_btn.setCheckable(True)
+        self.pick_btn.setToolTip("Then click the background in the Before preview")
+        self.color_box.setLayout(W.row(self.auto_color, self.pick_color, self.key_color, self.pick_btn, None))
+        self.tr_card.add(self.color_box)
+
+        self.strength = W.SliderSpin(0, 100, 50)
+        self.tr_card.add(W.row(W.label("Strength", "Muted"), self.strength))
+        self.tr_card.add(W.label("Raise it if some background is left. Lower it if parts of the subject disappear.",
+                                 "Hint", wrap=True))
+        self.trim = QCheckBox("Crop to the subject")
+        self.trim_pad = QSpinBox(); self.trim_pad.setRange(0, 2000); self.trim_pad.setSuffix(" px margin")
+        self.tr_card.add(W.row(self.trim, self.trim_pad, None))
+
+        # extras, hidden until asked for
+        self.more_btn = QPushButton("More options  ▸", objectName="Ghost")
+        self.more_btn.setCheckable(True)
+        self.tr_card.add(W.row(self.more_btn, None))
+        self.more_box = QWidget()
+        mb = QVBoxLayout(self.more_box); mb.setContentsMargins(0, 0, 0, 0); mb.setSpacing(8)
+        self.contiguous = QCheckBox("Keep the same color inside the subject")
+        self.contiguous.setToolTip("Only removes background that touches the image edges (white eyes on a white background stay white)")
+        self.unmatte = QCheckBox("Clean color fringe on edges")
+        mb.addWidget(self.contiguous); mb.addWidget(self.unmatte)
+        self.flatten = QCheckBox("Put on a solid color instead")
+        self.flatten_color = W.ColorButton((255, 255, 255), title="New background color")
+        mb.addLayout(W.row(self.flatten, self.flatten_color, None))
+        mb.addWidget(W.divider())
+        self.opacity = W.SliderSpin(0, 100, 100, " %")
+        self.clean_low = QSpinBox(); self.clean_low.setRange(0, 255)
+        self.clean_high = QSpinBox(); self.clean_high.setRange(0, 255)
+        og = QGridLayout(); og.setHorizontalSpacing(10)
+        og.addWidget(W.label("Opacity", "Muted"), 0, 0); og.addWidget(self.opacity, 0, 1, 1, 3)
+        og.addWidget(W.label("Alpha cleanup", "Muted"), 1, 0)
+        og.addLayout(W.row(W.label("clear below", "Hint"), self.clean_low, W.label("solid above", "Hint"), self.clean_high, None), 1, 1, 1, 3)
+        mb.addLayout(og)
+        self.invert = QCheckBox("Invert transparency")
+        mb.addWidget(self.invert)
+        self.tr_card.add(self.more_box)
+        col.addWidget(self.tr_card)
+
         # resize
         self.resize_card = W.Card("Resize", "Change the size of every image", toggle=True, checked=False)
         self.mode = QComboBox()
@@ -133,50 +211,6 @@ class ProcessPage(QWidget):
         self.resize_card.add(W.row(W.label("Quality", "Muted"), self.resample, stretch_last=False))
         self.resize_card.add(self.no_upscale)
         col.addWidget(self.resize_card)
-
-        # transparency
-        self.tr_card = W.Card("Transparency", "Remove backgrounds, trim and adjust alpha", toggle=True, checked=False)
-        self.remove_bg = QCheckBox("Remove background color")
-        self.tr_card.add(self.remove_bg)
-        self.bg_box = QWidget()
-        bl = QVBoxLayout(self.bg_box); bl.setContentsMargins(22, 0, 0, 0); bl.setSpacing(8)
-        self.auto_color = QRadioButton("Detect from edges")
-        self.pick_color = QRadioButton("Color")
-        grp = QButtonGroup(self); grp.addButton(self.auto_color); grp.addButton(self.pick_color)
-        self.key_color = W.ColorButton((255, 255, 255), title="Background color to remove")
-        self.pick_btn = QPushButton(W.icon("pick", theme.TEXT), " Pick")
-        self.pick_btn.setCheckable(True)
-        self.pick_btn.setToolTip("Click on the Before preview to pick the color")
-        bl.addLayout(W.row(self.auto_color, self.pick_color, self.key_color, self.pick_btn, None))
-        self.tolerance = W.SliderSpin(0, 100, 12, " %", 1, 0.5)
-        self.softness = W.SliderSpin(0, 50, 6, " %", 1, 0.5)
-        tg = QGridLayout(); tg.setHorizontalSpacing(10)
-        tg.addWidget(W.label("Tolerance", "Muted"), 0, 0); tg.addWidget(self.tolerance, 0, 1)
-        tg.addWidget(W.label("Soft edge", "Muted"), 1, 0); tg.addWidget(self.softness, 1, 1)
-        bl.addLayout(tg)
-        self.contiguous = QCheckBox("Only background touching the edges")
-        self.contiguous.setToolTip("Keeps the same color inside the subject (for example white eyes on a white background)")
-        self.unmatte = QCheckBox("Clean color fringe on edges")
-        bl.addWidget(self.contiguous); bl.addWidget(self.unmatte)
-        self.tr_card.add(self.bg_box)
-        self.tr_card.add(W.divider())
-        self.opacity = W.SliderSpin(0, 100, 100, " %")
-        self.clean_low = QSpinBox(); self.clean_low.setRange(0, 255)
-        self.clean_high = QSpinBox(); self.clean_high.setRange(0, 255)
-        og = QGridLayout(); og.setHorizontalSpacing(10)
-        og.addWidget(W.label("Opacity", "Muted"), 0, 0); og.addWidget(self.opacity, 0, 1, 1, 3)
-        og.addWidget(W.label("Alpha cleanup", "Muted"), 1, 0)
-        og.addLayout(W.row(W.label("clear below", "Hint"), self.clean_low, W.label("solid above", "Hint"), self.clean_high, None), 1, 1, 1, 3)
-        self.tr_card.add(og)
-        self.invert = QCheckBox("Invert transparency")
-        self.tr_card.add(self.invert)
-        self.trim = QCheckBox("Trim transparent borders")
-        self.trim_pad = QSpinBox(); self.trim_pad.setRange(0, 2000); self.trim_pad.setSuffix(" px padding")
-        self.tr_card.add(W.row(self.trim, self.trim_pad, None))
-        self.flatten = QCheckBox("Remove transparency (fill with)")
-        self.flatten_color = W.ColorButton((255, 255, 255), title="Fill color")
-        self.tr_card.add(W.row(self.flatten, self.flatten_color, None))
-        col.addWidget(self.tr_card)
 
         # output format
         self.fmt_card = W.Card("Output format", "Convert to another format or keep each file's own")
@@ -231,6 +265,8 @@ class ProcessPage(QWidget):
         self.folder_btn.clicked.connect(self._choose_folder)
         self.preset.activated.connect(self._apply_preset)
         self.pick_btn.toggled.connect(lambda on: self.before.set_picking(on))
+        self.more_btn.toggled.connect(lambda *_: self._sync_visibility())
+        self.ai_btn.clicked.connect(self._download_model)
         return scroll
 
     def _build_files(self) -> QWidget:
@@ -295,9 +331,9 @@ class ProcessPage(QWidget):
             w.currentIndexChanged.connect(changed)
         for w in (self.w, self.h, self.side, self.clean_low, self.clean_high, self.trim_pad):
             w.valueChanged.connect(changed)
-        for w in (self.percent, self.tolerance, self.softness, self.opacity, self.quality):
+        for w in (self.percent, self.strength, self.opacity, self.quality):
             w.valueChanged.connect(changed)
-        for w in (self.no_upscale, self.remove_bg, self.auto_color, self.pick_color, self.contiguous,
+        for w in (self.no_upscale, self.m_ai, self.m_color, self.auto_color, self.pick_color, self.contiguous,
                   self.unmatte, self.invert, self.trim, self.flatten, self.lossless, self.optimize,
                   self.keep_meta, self.loc_suffix, self.loc_sub, self.loc_folder, self.loc_over,
                   self.replace_existing):
@@ -321,12 +357,20 @@ class ProcessPage(QWidget):
         self.percent.setVisible(mode == "percent")
         self.pad_row.setVisible(mode == "pad")
         self.no_upscale.setVisible(mode not in ("fill", "pad"))
-        self.bg_box.setEnabled(self.remove_bg.isChecked())
+        ai_mode = self.m_ai.isChecked()
+        self.method_hint.setText(
+            "Finds the subject on its own. Best for photos: people, products, animals, cars." if ai_mode else
+            "Removes the color around the edges. Best for logos, icons, screenshots and green screens.")
+        self._sync_ai_box()
+        self.color_box.setVisible(not ai_mode)
+        self.contiguous.setVisible(not ai_mode)
         self.key_color.setEnabled(self.pick_color.isChecked())
-        self.pick_btn.setEnabled(self.pick_color.isChecked() and self.remove_bg.isChecked())
+        self.pick_btn.setEnabled(self.pick_color.isChecked() and not ai_mode)
         if not self.pick_btn.isEnabled():
             self.pick_btn.setChecked(False)
-        self.trim_pad.setEnabled(self.trim.isChecked())
+        self.more_box.setVisible(self.more_btn.isChecked())
+        self.more_btn.setText("More options  ▾" if self.more_btn.isChecked() else "More options  ▸")
+        self.trim_pad.setVisible(self.trim.isChecked())
         self.flatten_color.setEnabled(self.flatten.isChecked())
         key = self.fmt.currentData()
         fmts = {f.key: f for f in available_output_formats()}
@@ -355,8 +399,9 @@ class ProcessPage(QWidget):
         r.no_upscale, r.resample, r.pad_color = self.no_upscale.isChecked(), self.resample.currentData(), self.pad_color.color()
         t = s.transparency
         t.enabled = self.tr_card.is_on()
-        t.remove_bg, t.auto_color, t.color = self.remove_bg.isChecked(), self.auto_color.isChecked(), self.key_color.color()
-        t.tolerance, t.softness = self.tolerance.value(), self.softness.value()
+        t.remove_bg, t.auto_color, t.color = True, self.auto_color.isChecked(), self.key_color.color()
+        t.method = "ai" if self.m_ai.isChecked() else "color"
+        t.strength = self.strength.value()
         t.contiguous, t.unmatte = self.contiguous.isChecked(), self.unmatte.isChecked()
         t.clean_low, t.clean_high, t.opacity = self.clean_low.value(), self.clean_high.value(), self.opacity.value()
         t.invert, t.trim, t.trim_padding = self.invert.isChecked(), self.trim.isChecked(), self.trim_pad.value()
@@ -383,10 +428,10 @@ class ProcessPage(QWidget):
         self.resample.setCurrentIndex(max(0, self.resample.findData(r.resample)))
         self.pad_color.set_color(r.pad_color)
         self.tr_card.set_on(t.enabled)
-        self.remove_bg.setChecked(t.remove_bg)
+        (self.m_ai if t.method == "ai" else self.m_color).setChecked(True)
+        self.strength.setValue(t.strength)
         (self.auto_color if t.auto_color else self.pick_color).setChecked(True)
         self.key_color.set_color(t.color)
-        self.tolerance.setValue(t.tolerance); self.softness.setValue(t.softness)
         self.contiguous.setChecked(t.contiguous); self.unmatte.setChecked(t.unmatte)
         self.clean_low.setValue(t.clean_low); self.clean_high.setValue(t.clean_high); self.opacity.setValue(t.opacity)
         self.invert.setChecked(t.invert); self.trim.setChecked(t.trim); self.trim_pad.setValue(t.trim_padding)
@@ -520,8 +565,12 @@ class ProcessPage(QWidget):
                     ps.resize.width = int(ps.resize.width * scale)
                     ps.resize.height = int(ps.resize.height * scale)
                     ps.resize.side = max(1, int(ps.resize.side * scale))
-            result = pipeline.process(src, ps)
+            from .. import ai
             fmt = pipeline.target_format(path, s.output)
+            try:
+                result = pipeline.process(src, ps)
+            except ai.ModelMissing as exc:
+                return (path, loaded, W.pil_to_qimage(src.frames[0]), None, orig_size, None, str(exc), "", "")
             final_size = result.size
             if scale != 1.0:
                 final_size = (int(round(result.size[0] / scale)), int(round(result.size[1] / scale)))
@@ -549,6 +598,9 @@ class ProcessPage(QWidget):
             path_, loaded, qb, qa, osz, fsz, label, est, sbytes = res
             self._preview_cache = (path_, loaded)
             self.before.set_image(qb, f"{osz[0]} × {osz[1]}" + (f"  ·  {sbytes}" if sbytes else ""))
+            if qa is None:  # AI model not downloaded yet
+                self.after.set_message("Download the AI model to see the result")
+                return
             self.after.set_image(qa, f"{fsz[0]} × {fsz[1]}  ·  {label}" + (f"  ·  {est}" if est else ""))
 
         def failed(tag, msg):
@@ -564,6 +616,7 @@ class ProcessPage(QWidget):
         img = self.before._img
         c = img.pixelColor(x, y)
         self.key_color.set_color((c.red(), c.green(), c.blue()))
+        self.m_color.setChecked(True)
         self.pick_color.setChecked(True)
         self.pick_btn.setChecked(False)
 
@@ -640,6 +693,52 @@ class ProcessPage(QWidget):
     def _open_output(self):
         if getattr(self, "_last_output", None):
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self._last_output)))
+
+    # --------------------------------------------------------- AI model
+    def _sync_ai_box(self):
+        from .. import ai
+        show = self.m_ai.isChecked() and not ai.ready()
+        self.ai_box.setVisible(show or self.ai_progress.isVisible())
+        if not ai.runtime_available():
+            self.ai_msg.setText("Smart mode needs the onnxruntime library. Run Start.bat again to install it.")
+            self.ai_btn.hide()
+        elif show and not self.ai_progress.isVisible():
+            self.ai_msg.setText(f"Smart mode needs a one-time download of the AI model ({ai.MODEL_MB} MB). "
+                                "After that it works offline.")
+            self.ai_btn.show()
+
+    def _download_model(self):
+        from .. import ai
+        if getattr(self, "_dl_cancel", None):  # second click = cancel
+            self._dl_cancel.set()
+            return
+        self._dl_cancel = threading.Event()
+        self.ai_btn.setText("Cancel")
+        self.ai_btn.setObjectName("")
+        self.ai_btn.style().unpolish(self.ai_btn); self.ai_btn.style().polish(self.ai_btn)
+        self.ai_progress.setRange(0, 100); self.ai_progress.setValue(0); self.ai_progress.show()
+        self.ai_msg.setText("Downloading the AI model...")
+        bridge = _ProgressBridge(self)
+        bridge.progress.connect(lambda d, t: (self.ai_progress.setValue(int(d * 100 / t) if t else 0),
+                                              self.ai_msg.setText(f"Downloading the AI model... {d // 1048576} / {t // 1048576} MB")))
+        cancel = self._dl_cancel
+
+        def work():
+            return ai.download(lambda d, t: bridge.progress.emit(d, t), cancel)
+
+        def finish(ok, msg=""):
+            self._dl_cancel = None
+            self.ai_btn.setText("Download AI model")
+            self.ai_btn.setObjectName("Primary")
+            self.ai_btn.style().unpolish(self.ai_btn); self.ai_btn.style().polish(self.ai_btn)
+            self.ai_progress.hide()
+            if not ok and "cancelled" not in msg:
+                QMessageBox.warning(self, "Download failed", f"The AI model could not be downloaded:\n{msg}")
+            self._sync_visibility()
+            self.refresh_plan()
+            self._preview_timer.start()
+
+        common.start(work, lambda *_: finish(True), lambda _t, m: finish(False, m))
 
     def busy(self) -> bool:
         return self._thread is not None

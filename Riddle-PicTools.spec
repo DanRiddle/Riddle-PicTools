@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [("riddle_pictools/assets", "riddle_pictools/assets")]
 binaries, hiddenimports = [], ["scipy.ndimage"]
-for pkg in ("pillow_heif", "pillow_jxl", "rawpy"):
+for pkg in ("pillow_heif", "pillow_jxl", "rawpy", "onnxruntime"):
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h

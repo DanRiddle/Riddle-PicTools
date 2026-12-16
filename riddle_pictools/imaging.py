@@ -307,11 +307,73 @@ def _edge_connected(mask: np.ndarray) -> np.ndarray:
             reached = grown
 
 
+def fit_background(img: Image.Image) -> tuple[np.ndarray, float]:
+    """Model the background from the image border as a smooth surface.
+
+    Handles flat colors, gradients and vignettes. Border pixels that belong to
+    the subject (where it touches the edge) are ignored. Returns an HxWx3
+    float array with the expected background color per pixel, and the noise
+    level of the background in percent of the full RGB distance.
+    """
+    arr = np.asarray(img.convert("RGB"), dtype=np.float32)
+    h, w = arr.shape[:2]
+    ys = np.concatenate([np.zeros(w), np.full(w, h - 1), np.arange(h), np.arange(h)]).astype(np.int64)
+    xs = np.concatenate([np.arange(w), np.arange(w), np.zeros(h), np.full(h, w - 1)]).astype(np.int64)
+    step = max(1, len(xs) // 6000)
+    ys, xs = ys[::step], xs[::step]
+    col = arr[ys, xs]
+    u, v = xs / max(w - 1, 1) - 0.5, ys / max(h - 1, 1) - 0.5
+    basis = np.stack([np.ones_like(u), u, v, u * u, v * v, u * v], axis=1)
+
+    keep = np.ones(len(col), bool)
+    mode = np.array(detect_background(img), dtype=np.float32)
+    keep = np.sqrt(((col - mode) ** 2).sum(1)) < 60  # start from the dominant edge color
+    if keep.sum() < 12:
+        keep[:] = True
+    coef = None
+    for _ in range(3):
+        coef, *_ = np.linalg.lstsq(basis[keep], col[keep], rcond=None)
+        res = np.sqrt(((basis @ coef - col) ** 2).sum(1))
+        mad = float(np.median(res[keep])) + 1e-3
+        keep = res < max(6.0, 4.0 * mad)
+        if keep.sum() < 12:
+            break
+    if coef is None or keep.mean() < 0.25:  # edges are mostly subject: use a flat color
+        flat = np.broadcast_to(mode, arr.shape).copy()
+        return flat, 2.0
+    # evaluate the smooth surface on a small grid, then scale it up
+    sw, sh = min(w, 256), min(h, 256)
+    gu, gv = np.meshgrid(np.linspace(-0.5, 0.5, sw, dtype=np.float32), np.linspace(-0.5, 0.5, sh, dtype=np.float32))
+    small = (coef[0] + coef[1] * gu[..., None] + coef[2] * gv[..., None] + coef[3] * (gu * gu)[..., None]
+             + coef[4] * (gv * gv)[..., None] + coef[5] * (gu * gv)[..., None])
+    small_img = Image.fromarray(np.clip(small, 0, 255).round().astype(np.uint8), "RGB")
+    surf = np.asarray(small_img.resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32)
+    noise = float(np.percentile(res[keep], 90)) / 441.673 * 100.0
+    return surf, noise
+
+
+def _unmatte(rgb: np.ndarray, keep: np.ndarray, key: np.ndarray) -> None:
+    """Remove background color bleeding into semi-transparent edge pixels (in place)."""
+    partial = (keep > 0.02) & (keep < 0.98)
+    if not partial.any():
+        return
+    k = keep[partial][:, None]
+    kk = key[partial] if key.ndim == 3 else key
+    rgb[partial] = np.clip((rgb[partial] - (1 - k) * kk) / k, 0, 255)
+
+
+def strength_to_tolerance(strength: float) -> tuple[float, float]:
+    """One 0..100 strength slider -> (tolerance %, soft edge %)."""
+    s = min(max(strength, 0.0), 100.0)
+    return 2.0 + 0.32 * s, 3.0 + 0.06 * s
+
+
 def remove_color(img: Image.Image, color=None, tolerance: float = 10.0, softness: float = 5.0,
                  contiguous: bool = True, unmatte: bool = True) -> Image.Image:
-    """Make a color transparent.
+    """Make the background color transparent.
 
-    color: (r, g, b) or None to detect the background from the border.
+    color: (r, g, b), or None to detect the background from the image edges
+    (gradients and uneven lighting are handled).
     tolerance / softness: percent of the full RGB distance. Pixels within
     tolerance become fully transparent, pixels in the soft band partly.
     contiguous: only remove background connected to the image edge, so the
@@ -319,9 +381,13 @@ def remove_color(img: Image.Image, color=None, tolerance: float = 10.0, softness
     unmatte: remove the background color that bleeds into soft edges.
     """
     rgba = img.convert("RGBA")
-    key = np.array(color if color is not None else detect_background(rgba), dtype=np.float32)
     arr = np.asarray(rgba).astype(np.float32)
     rgb, alpha = arr[..., :3], arr[..., 3]
+    if color is None:
+        key, noise = fit_background(rgba)
+        tolerance = max(tolerance, min(noise * 2.5, 30.0))  # noisy photos need more room
+    else:
+        key = np.array(color[:3], dtype=np.float32)
     dist = np.sqrt(((rgb - key) ** 2).sum(axis=-1)) / 441.673 * 100.0  # 0..100 %
     tol, soft = max(0.0, tolerance), max(0.0, softness)
     if soft > 0:
@@ -333,13 +399,27 @@ def remove_color(img: Image.Image, color=None, tolerance: float = 10.0, softness
         keep = np.where(region, keep, 1.0)
     new_alpha = np.minimum(alpha, keep * 255.0)
     if unmatte:
-        partial = (keep > 0) & (keep < 1)
-        if partial.any():
-            k = keep[partial][:, None]
-            rgb[partial] = np.clip((rgb[partial] - (1 - k) * key) / k, 0, 255)
+        _unmatte(rgb, keep, key)
     rgb[new_alpha < 0.5] = 0  # fully transparent pixels compress better as black
     out = np.dstack([rgb, new_alpha]).round().astype(np.uint8)
     return Image.fromarray(out, "RGBA")
+
+
+def remove_background_ai(img: Image.Image, strength: float = 50.0, unmatte: bool = True) -> Image.Image:
+    """Cut out the main subject with the AI model (photos, people, products, animals)."""
+    from . import ai
+
+    rgba = img.convert("RGBA")
+    mask = ai.apply_strength(ai.predict_mask(rgba), strength)
+    arr = np.asarray(rgba).astype(np.float32)
+    rgb, alpha = arr[..., :3], arr[..., 3]
+    keep = np.asarray(mask, dtype=np.float32) / 255.0
+    if unmatte:
+        key, _ = fit_background(rgba)
+        _unmatte(rgb, keep, key)
+    new_alpha = np.minimum(alpha, keep * 255.0)
+    rgb[new_alpha < 0.5] = 0
+    return Image.fromarray(np.dstack([rgb, new_alpha]).round().astype(np.uint8), "RGBA")
 
 
 def clean_alpha(img: Image.Image, low: int = 0, high: int = 255) -> Image.Image:

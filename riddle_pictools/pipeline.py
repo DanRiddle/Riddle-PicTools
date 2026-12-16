@@ -29,10 +29,12 @@ class ResizeSettings:
 class TransparencySettings:
     enabled: bool = False
     remove_bg: bool = True
+    method: str = "ai"           # "ai" (smart, finds the subject) or "color"
+    strength: float = 50.0       # 0..100, higher removes more
     auto_color: bool = True
     color: tuple = (255, 255, 255)
-    tolerance: float = 12.0
-    softness: float = 6.0
+    tolerance: float = -1.0      # -1 = derived from strength
+    softness: float = -1.0
     contiguous: bool = True
     unmatte: bool = True
     clean_low: int = 0
@@ -90,14 +92,21 @@ def process(loaded: imaging.Loaded, s: JobSettings, preview: bool = False) -> im
     """Apply the transparency and resize steps to every frame."""
     t, r = s.transparency, s.resize
     key = None
-    if t.enabled and t.remove_bg:
-        key = imaging.detect_background(loaded.frames[0]) if t.auto_color else tuple(t.color[:3])
+    if t.enabled and t.remove_bg and t.method != "ai" and not t.auto_color:
+        key = tuple(t.color[:3])
+    tol, soft = imaging.strength_to_tolerance(t.strength)
+    if t.tolerance >= 0:
+        tol = t.tolerance
+    if t.softness >= 0:
+        soft = t.softness
 
     out = []
     for frame in loaded.frames:
         if t.enabled:
-            if t.remove_bg:
-                frame = imaging.remove_color(frame, key, t.tolerance, t.softness, t.contiguous, t.unmatte)
+            if t.remove_bg and t.method == "ai":
+                frame = imaging.remove_background_ai(frame, t.strength, t.unmatte)
+            elif t.remove_bg:
+                frame = imaging.remove_color(frame, key, tol, soft, t.contiguous, t.unmatte)
             if t.invert:
                 frame = imaging.invert_alpha(frame)
             frame = imaging.clean_alpha(frame, t.clean_low, t.clean_high)
@@ -215,6 +224,12 @@ def plan(files: list[tuple[str, str]], s: JobSettings) -> list[Task]:
     """Work out every output path and conflict without touching any file."""
     tasks, targets = [], set()
     o = s.output
+    t = s.transparency
+    if t.enabled and t.remove_bg and t.method == "ai":
+        from . import ai
+        if not ai.ready():
+            return [Task(src, "", None, "skipped: download the AI model first (Remove background card)")
+                    for src, _ in files]
     for src, base in files:
         try:
             fmt = target_format(src, o)

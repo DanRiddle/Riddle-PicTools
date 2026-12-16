@@ -55,9 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pad-color", type=_color, default=(0, 0, 0, 0))
 
     t = p.add_argument_group("transparency")
-    t.add_argument("--remove-bg", metavar="auto|#RRGGBB", help="make the background color transparent")
-    t.add_argument("--tolerance", type=float, default=12.0)
-    t.add_argument("--softness", type=float, default=6.0)
+    t.add_argument("--remove-bg", metavar="ai|auto|#RRGGBB",
+                   help="ai: cut out the subject with the AI model (photos); auto: remove the color around "
+                        "the edges (logos, icons); #RRGGBB: remove that color")
+    t.add_argument("--strength", type=float, default=50.0, help="0-100, higher removes more (default 50)")
+    t.add_argument("--tolerance", type=float, default=-1.0, help="color mode: exact tolerance in %%")
+    t.add_argument("--softness", type=float, default=-1.0, help="color mode: soft edge in %%")
+    t.add_argument("--download-model", action="store_true", help="download the AI model if missing")
     t.add_argument("--global", dest="global_key", action="store_true",
                    help="remove the color everywhere, not only where it touches the edge")
     t.add_argument("--no-unmatte", action="store_true")
@@ -131,7 +135,9 @@ def _settings(a) -> pipeline.JobSettings:
 
     t = s.transparency
     t.remove_bg = bool(a.remove_bg)
-    if a.remove_bg and a.remove_bg != "auto":
+    t.method = "ai" if a.remove_bg == "ai" else "color"
+    t.strength = a.strength
+    if a.remove_bg and a.remove_bg not in ("auto", "ai"):
         t.auto_color, t.color = False, _color(a.remove_bg)[:3]
     t.tolerance, t.softness = a.tolerance, a.softness
     t.contiguous, t.unmatte = not a.global_key, not a.no_unmatte
@@ -172,6 +178,16 @@ def main(argv=None) -> int:
 
     if a.cmd == "process":
         s = _settings(a)
+        if s.transparency.enabled and s.transparency.method == "ai":
+            from . import ai
+            if not ai.model_available():
+                if not a.download_model:
+                    print(f"The AI model ({ai.MODEL_MB} MB) is not downloaded yet. Add --download-model.",
+                          file=sys.stderr)
+                    return 2
+                print(f"Downloading the AI model ({ai.MODEL_MB} MB) to {ai.model_path()} ...")
+                ai.download(lambda d, t_: print(f"\r  {d * 100 // max(t_, 1)}%", end="", flush=True))
+                print()
         skip = {s.output.subfolder} if s.output.location == "subfolder" else set()
         files = pipeline.collect_files(a.paths, a.recursive, skip)
         tasks = pipeline.plan(files, s)

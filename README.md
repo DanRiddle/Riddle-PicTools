@@ -27,11 +27,12 @@ Drop a folder of images on the window, pick what should happen, check the before
 - **Convert** between 20 output formats: PNG, JPEG, WebP, AVIF, HEIC, JPEG XL, GIF, TIFF, BMP, ICO, ICNS, TGA, DDS, QOI, JPEG 2000, PDF and more.
 - **Open** 38 formats (97 file extensions), including HEIC from iPhones, camera RAW (CR2, CR3, NEF, ARW, DNG...), SVG, PSD and game textures (DDS, TGA, BLP).
 - **Resize** 9 ways: fit inside a box, percent, longest or shortest side, width, height, exact, fill and crop, or fit and pad to a canvas. Sizes presets for 4K, Full HD, squares and icons.
-- **Transparency tools**
-  - Remove a background color. It detects the color from the image edges or you pick it from the preview.
-  - Tolerance and soft edge sliders, with fringe cleanup so edges don't keep a white or green halo.
-  - "Only background touching the edges" keeps the same color inside the subject (white eyes on a white background stay white).
-  - Trim transparent borders with optional padding, opacity, alpha cleanup, invert, or fill transparency with a color.
+- **Remove backgrounds in one click.** Switch on *Remove background* and you're done:
+  - **Smart (AI)** finds the subject by itself: people, products, animals, cars, food. It uses the IS-Net model, downloaded once (170 MB) on first use, then runs offline on your PC.
+  - **By color** removes the color around the edges, for logos, icons, screenshots and green screens. It detects the background on its own, including gradients and uneven lighting, or you click the color in the preview.
+  - One **Strength** slider: raise it if some background is left, lower it if parts of the subject disappear.
+  - **Crop to the subject** with an optional margin.
+  - Under *More options*: keep the same color inside the subject, clean color fringes, put the cutout on a solid color, opacity, alpha cleanup and invert.
   - Formats without transparency (JPEG, BMP, PDF) get a background color you choose instead of black.
 - **Rename** in bulk: remove text (like `_resized`), find and replace (with regex), prefix and suffix, spaces to `_` or `-`, lower/upper/title case, numbering with a pattern like `photo_{n}`, and extension case. Preview first, then one-click **Undo**.
 - Keeps EXIF and color profiles (optional), fixes phone photo rotation, keeps animated GIF/WebP/PNG animated, and resizes transparent images without dark halos.
@@ -67,11 +68,14 @@ The same engine works from a terminal, handy for scripts and build pipelines (ru
 # every image in photos/ (and subfolders) to WebP, max 1920x1080, into photos/web/
 python run_app.py process photos -r --fit 1920x1080 --to webp --quality 85 --subfolder web
 
-# product shot on white: cut out the background, crop to the object with 16 px padding
-python run_app.py process product.jpg --remove-bg auto --trim 16 --to png
+# photos: cut out the subject with the AI model, crop to it with a 16 px margin
+python run_app.py process photos --remove-bg ai --download-model --trim 16 --to png --subfolder cutout
+
+# logo on a white or gradient background: remove the color around the edges
+python run_app.py process logo.jpg --remove-bg auto --strength 60 --trim --to png
 
 # green screen with a set color
-python run_app.py process clip_frames --remove-bg "#00BE46" --tolerance 18 --to png --out-dir cutouts
+python run_app.py process clip_frames --remove-bg "#00BE46" --to png --out-dir cutouts
 
 # app icons: square canvas with transparent padding, saved as .ico
 python run_app.py process logos --pad 256x256 --to ico --suffix ""
@@ -91,6 +95,7 @@ Run `Start.bat` once, then `Build_EXE.bat`. You get `Riddle-PicTools.exe` in the
 
 ```
 riddle_pictools/
+  ai.py          smart background removal (IS-Net, ONNX Runtime)
   formats.py     what can be opened and saved, optional plugins
   imaging.py     load, resize, transparency, save (one image)
   pipeline.py    batch planning and parallel processing
@@ -116,6 +121,6 @@ Riddle-PicTools 2.0 replaces the small Tkinter "Image Renamer" script.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The bundled Inter font is under the SIL Open Font License.
+MIT. See [LICENSE](LICENSE). The bundled Inter font is under the SIL Open Font License. The IS-Net background removal model (Apache 2.0) is by Xuebin Qin et al. and is downloaded from the [rembg](https://github.com/danielgatis/rembg) project's releases.
 
 Made by **Riddle Coding** · [riddlecoding.com](https://riddlecoding.com)

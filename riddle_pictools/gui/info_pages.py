@@ -118,7 +118,7 @@ class AboutPage(QWidget):
         panel.lay.addSpacing(6)
         panel.lay.addLayout(btns)
         panel.lay.addSpacing(6)
-        f = W.label("MIT License. Built with Python, Qt (PySide6), Pillow, pillow-heif, NumPy and SciPy. "
+        f = W.label("MIT License. Built with Python, Qt (PySide6), Pillow, pillow-heif, NumPy, SciPy and ONNX Runtime. Smart background removal uses the IS-Net model (Apache 2.0). "
                     "Inter typeface under the SIL Open Font License.", "Hint", wrap=True)
         f.setAlignment(Qt.AlignmentFlag.AlignCenter)
         panel.lay.addWidget(f)
