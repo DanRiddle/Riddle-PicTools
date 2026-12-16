@@ -46,7 +46,7 @@ Drop a folder of images on the window, pick what should happen, check the before
 
 **Windows:** grab `Riddle-PicTools.exe` from the [latest release](https://github.com/DanRiddle/Riddle-PicTools/releases/latest). It is a single file, no install, no Python needed. Windows SmartScreen may warn the first time because the exe isn't code-signed; click *More info → Run anyway*.
 
-**From source (Windows):** download the code, double-click `Start.bat`. The first run installs Python 3.12 with winget if you don't have it, creates a private `.venv` folder and installs the libraries. After that it opens in a second.
+**From source (Windows):** download the code, double-click `Start.bat`. The first run installs Python 3.12 with winget if you don't have it, creates a private `.venv` folder and installs the libraries. After that it opens in a second. It also creates a **Riddle-PicTools** shortcut with the app icon next to it; use that from then on, pin it to the taskbar or copy it to your desktop.
 
 **From source (any OS):**
 

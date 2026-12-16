@@ -10,3 +10,4 @@ dist/
 .riddle-rename-*
 Riddle-PicTools.exe
 .venv-stamp.txt
+*.lnk

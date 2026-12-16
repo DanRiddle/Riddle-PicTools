@@ -33,6 +33,12 @@ if errorlevel 1 (
     copy /y requirements.txt .venv-stamp.txt >nul
 )
 
+REM ---- Shortcut with the Riddle-PicTools icon (a .bat file cannot have its own icon) ----
+if not exist "Riddle-PicTools.lnk" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%~dp0Riddle-PicTools.lnk'); $s.TargetPath='%~dp0.venv\Scripts\pythonw.exe'; $s.Arguments='run_app.py'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0riddle_pictools\assets\icon.ico,0'; $s.Description='Riddle-PicTools by Riddle Coding'; $s.Save()" >nul 2>nul
+    if exist "Riddle-PicTools.lnk" echo Created Riddle-PicTools shortcut with the app icon. Use it, pin it or copy it to your desktop.
+)
+
 start "" ".venv\Scripts\pythonw.exe" run_app.py %*
 exit /b 0
 
