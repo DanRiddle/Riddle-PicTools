@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "riddle-pictools"
+dynamic = ["version"]
+description = "Batch image tool: rename, resize, convert 30+ formats, remove backgrounds and edit transparency."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Riddle Coding" }]
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "Pillow>=11.3",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pillow-heif>=0.18",
+    "pillow-jxl-plugin>=1.3",
+    "rawpy>=0.21",
+]
+keywords = ["image", "batch", "resize", "converter", "rename", "transparency", "background-removal", "webp", "avif", "heic"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+]
+
+[project.urls]
+Homepage = "https://riddlecoding.com"
+Source = "https://github.com/DanRiddle/Riddle-PicTools"
+Issues = "https://github.com/DanRiddle/Riddle-PicTools/issues"
+
+[project.scripts]
+riddle-pictools = "riddle_pictools.cli:main"
+
+[project.gui-scripts]
+riddle-pictools-gui = "riddle_pictools.gui.app:run"
+
+[tool.setuptools]
+packages = ["riddle_pictools", "riddle_pictools.gui"]
+
+[tool.setuptools.dynamic]
+version = { attr = "riddle_pictools.__version__" }
+
+[tool.setuptools.package-data]
+riddle_pictools = ["assets/*", "assets/ui/*", "assets/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
